@@ -1,0 +1,62 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Trading Flow BTC</title>
+<style>:root{color-scheme:light dark}body{font:16px system-ui,sans-serif;margin:0 auto;max-width:420px;padding:16px;text-align:center}
+#sinal{font-size:30px;font-weight:700;padding:28px 8px;border-radius:14px;margin:12px 0;color:#111;background:#bbb}small{opacity:.75}button{padding:10px 16px}</style></head><body>
+<h3>BTC/USDT · 5 min</h3><p><b>Modo observação.</b> Vantagem não comprovada: não use dinheiro com base neste sinal.</p>
+<div id="preco">Conectando…</div><div id="sinal">—</div><div id="info"></div><p id="tempo"></p><p id="placar"></p>
+<button id="zerar">Zerar placar</button><p><small>Preços da Binance; podem diferir dos da Hezilex.</small></p>
+<script>
+const M={"media":[-0.0038786,-0.0035896,-0.0032904,-0.0026259,-0.0024769,-0.0023132,-0.0074197,-0.0086916,-0.0057623,-0.029551,-0.023612,-0.038475,-0.15386,-0.0038666,0.23463,0.23473,1.0246,1.0443,-0.0059977,-0.0083104,0.5063,1.0243,0.50008,-0.00021458,-0.0003812,27.5,3.0009],"esc":[1.0286,1.0195,1.0134,1.0089,1.0049,1.0018,0.98595,0.95443,0.87545,1.1199,2.0269,3.1303,6.4049,0.60864,0.24332,0.24445,0.72962,1.0914,0.3354,0.2073,0.27664,0.4617,0.15972,0.70718,0.70704,17.26,2.0],"w":[-0.066056,-0.0092028,-0.0079116,0.0039593,0.0014668,0.008191,-0.029677,0.01185,0.030081,0.018062,0.078172,-0.080333,-0.02099,0.032221,0.027312,-0.025426,0.0030379,-0.002216,-0.01647,-0.036069,-0.031258,0.001708,-0.029405,-0.013257,-0.010784,-0.0086356,0.015621],"b":-0.014097,"lim":0.064142};
+function calcular(k){ // k: velas fechadas [t,o,h,l,c,v,...,tb na posição 9]
+ const n=k.length,i=n-1,col=j=>k.map(x=>+x[j]),t=col(0),o=col(1),h=col(2),l=col(3),c=col(4),v=col(5),tb=col(9);
+ const soma=(a,j,w)=>{let s=0;for(let x=j-w+1;x<=j;x++)s+=a[x];return s},media=(a,j,w)=>soma(a,j,w)/w;
+ const r=c.map((x,j)=>j?Math.log(x/c[j-1]):NaN);
+ const dp=j=>{const m=media(r,j,48);let s=0;for(let x=j-47;x<=j;x++)s+=(r[x]-m)**2;return Math.sqrt(s/47)};
+ const vs=[];for(let j=n-288;j<n;j++)vs[j]=dp(j);const vol=vs[i];
+ const F=[];for(let q=0;q<6;q++)F.push(r[i-q]/vol);
+ for(const w of[6,12,48,288])F.push(Math.log(c[i]/c[i-w])/(vol*Math.sqrt(w)));
+ for(const s of[20,50,200]){const a=2/(s+1);let e=c[0];for(let j=1;j<n;j++)e=a*c[j]+(1-a)*e;F.push(Math.log(c[i]/e)/vol)}
+ const g=h[i]-l[i],amp=h.map((x,j)=>x-l[j]),dv=v.map((x,j)=>2*tb[j]-x);
+ F.push((c[i]-o[i])/g,(h[i]-Math.max(o[i],c[i]))/g,(Math.min(o[i],c[i])-l[i])/g,g/media(amp,i,48),v[i]/media(v,i,48),dv[i]/v[i],soma(dv,i,6)/soma(v,i,6));
+ const mn=Math.min(...l.slice(-48)),mx=Math.max(...h.slice(-48));
+ F.push((c[i]-mn)/(mx-mn),vol/media(vs,i,288));
+ const up=media(r.map(x=>Math.max(x,0)),i,14),dn=media(r.map(x=>Math.max(-x,0)),i,14);F.push(up/(up+dn));
+ const d=new Date(t[i]+300000),m=d.getUTCHours()*60+d.getUTCMinutes();
+ F.push(Math.sin(2*Math.PI*m/1440),Math.cos(2*Math.PI*m/1440),d.getUTCMinutes(),(d.getUTCDay()+6)%7);
+ let z=M.b;F.forEach((x,j)=>z+=M.w[j]*(x-M.media[j])/M.esc[j]);return 1/(1+Math.exp(-z));
+}
+if(typeof document!=='undefined'){
+const API='https://data-api.binance.vision/api/v3/',$=id=>document.getElementById(id);
+let reg={},desvio=0,feito=0,ocupado=false;
+try{reg=JSON.parse(localStorage.getItem('tfa'))||{}}catch(e){}
+const salvar=()=>{try{localStorage.setItem('tfa',JSON.stringify(reg))}catch(e){}};
+const json=async u=>{const r=await fetch(API+u,{cache:'no-store'});if(!r.ok)throw Error(r.status);return r.json()};
+function placar(){const a=Object.values(reg).filter(x=>x.ok!==undefined),n=a.length,ac=a.filter(x=>x.ok).length;
+ $('placar').textContent=n?`Sinais conferidos: ${n} · acertos: ${ac} (${(100*ac/n).toFixed(1)}%)`:'Nenhum sinal conferido ainda.'}
+async function atualizar(){
+ const antes=Date.now(),agora=(await json('time')).serverTime;desvio=agora-antes;
+ const k=(await json('klines?symbol=BTCUSDT&interval=5m&limit=1000')).filter(x=>x[6]<agora);
+ const u=k[k.length-1],alvo=u[0]+300000;
+ if(agora-alvo>=300000)throw Error('dados atrasados');
+ if(k.some((x,j)=>j&&x[0]-k[j-1][0]!==300000))throw Error('lacuna nos dados');
+ for(const x of k){const s=reg[x[0]];if(s&&s.ok===undefined)s.ok=+x[4]!==+x[1]&&(+x[4]>+x[1])===s.alta}
+ const p=calcular(k);if(!isFinite(p))throw Error('cálculo inválido');
+ const forte=Math.abs(p-.5)>=M.lim,alta=p>.5,atraso=Math.round((agora-alvo)/1000);
+ // só entra no placar o sinal visto nos primeiros 30 s da vela
+ if(forte&&atraso<=30&&!reg[alvo])reg[alvo]={alta};
+ salvar();placar();feito=alvo;
+ $('sinal').textContent=forte?(alta?'VERDE ▲':'VERMELHA ▼'):'INCONCLUSIVO';
+ $('sinal').style.background=forte?(alta?'#4ade80':'#f87171'):'#facc15';
+ $('preco').textContent='Último fechamento: '+(+u[4]).toFixed(2);
+ $('info').textContent=`Vela das ${new Date(alvo).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})} · estimativa de verde ${(100*p).toFixed(1)}% · calculado ${atraso}s após a abertura`;
+}
+async function ciclo(){
+ const agora=Date.now()+desvio,abert=agora-agora%300000,s=Math.ceil((abert+300000-agora)/1000);
+ $('tempo').textContent=`Fecha em ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+ if(feito!==abert&&!ocupado){ocupado=true;
+  try{await atualizar()}catch(e){$('sinal').textContent='SEM DADOS';$('sinal').style.background='#bbb';$('info').textContent='Erro: '+e.message}
+  setTimeout(()=>ocupado=false,3000)}
+}
+$('zerar').onclick=()=>{reg={};salvar();placar()};
+placar();ciclo();setInterval(ciclo,1000);
+}
+</script></body></html>
